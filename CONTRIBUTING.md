@@ -5,7 +5,6 @@
 - `log/` — the module's only package (`wc/log`).
 - `scripts/check-no-local-replace` — the consumer build-hygiene gate.
 - `scripts/tests/` — test suites.
-- `.github/workflows/ci.yml` — CI.
 
 ## Testing
 
