@@ -12,11 +12,6 @@
 
 set -euo pipefail
 
-if ! command -v go >/dev/null 2>&1; then
-	echo "check-no-local-replace: go toolchain required (install go 1.27 or newer) — failing closed" >&2
-	exit 1
-fi
-
 mods=("$@")
 if [ "${#mods[@]}" -eq 0 ]; then
 	mods=(go.mod)
