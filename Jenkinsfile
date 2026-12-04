@@ -1,5 +1,5 @@
 pipeline {
-  agent { label 'go' }
+  agent none
 
   options {
     disableConcurrentBuilds()
@@ -16,21 +16,16 @@ pipeline {
       }
     }
 
-    stage('test') {
+    stage('go') {
+      agent { label 'go' }
       steps {
-        withChecks('test') {
+        withChecks('go') {
           sh './scripts/tests/gofmt'
           sh './scripts/tests/shell_parse'
           sh './scripts/tests/no_local_replace'
           sh './scripts/tests/go_test'
         }
       }
-    }
-  }
-
-  post {
-    always {
-      cleanWs()
     }
   }
 }

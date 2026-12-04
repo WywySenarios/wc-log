@@ -9,7 +9,7 @@ SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 cd "$SCRIPT_DIR/../.."
 
 if ! command -v gofmt >/dev/null 2>&1; then
-	echo "gofmt: go toolchain required (install go 1.24 or newer) — failing closed" >&2
+	echo "gofmt: go toolchain required (install go 1.27 or newer) — failing closed" >&2
 	exit 1
 fi
 

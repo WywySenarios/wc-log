@@ -13,7 +13,7 @@ it themselves.
 
 - Module path is `github.com/WywySenarios/wc-log`; the package lives in `log/`
   and imports as `wc-log/log`.
-- Target Go 1.24 (the Docker build stage is `golang:1.24-alpine`). Do not bump
+- Target Go 1.27 (the Docker build stage is `golang:1.27-alpine`). Do not bump
   a dependency that raises the Go directive.
 - **Input only.** The library reads no environment. `Endpoint` and `LogDir` are
   required inputs on `LoggerConfig`; every exporter knob is set explicitly and
