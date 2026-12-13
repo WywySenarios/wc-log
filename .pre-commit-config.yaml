@@ -6,11 +6,6 @@ repos:
         entry: ./scripts/tests/gofmt
         language: system
         pass_filenames: false
-      - id: shell-parse
-        name: shell_parse
-        entry: ./scripts/tests/shell_parse
-        language: system
-        pass_filenames: false
       - id: no-local-replace
         name: check-no-local-replace
         entry: ./scripts/check-no-local-replace

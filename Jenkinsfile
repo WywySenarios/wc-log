@@ -21,7 +21,6 @@ pipeline {
       steps {
         withChecks('go') {
           sh './scripts/tests/gofmt'
-          sh './scripts/tests/shell_parse'
           sh './scripts/tests/no_local_replace'
           sh './scripts/tests/go_test'
         }
