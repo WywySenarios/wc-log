@@ -1,6 +1,7 @@
 package log
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // unreachableEndpoint is a syntactically valid endpoint that refuses
@@ -28,7 +30,7 @@ type fakeSink struct {
 	downs   int
 }
 
-func (f *fakeSink) emit(r record) error {
+func (f *fakeSink) emit(_ context.Context, r record) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.emitted = append(f.emitted, r)
@@ -144,6 +146,102 @@ func TestOtelUnreachableWritesJSONL(t *testing.T) {
 	}
 	if firstRecord.Timestamp == "" {
 		t.Fatal("timestamp is empty")
+	}
+}
+
+// ctxSink records the request context of every emit.
+// Intended to allow tests to prove the caller's span context reaches the primary transport.
+type ctxSink struct {
+	mu   sync.Mutex
+	ctxs []context.Context
+}
+
+func (s *ctxSink) emit(ctx context.Context, _ record) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ctxs = append(s.ctxs, ctx)
+	return nil
+}
+
+func (s *ctxSink) shutdown() error { return nil }
+
+// Assert a record logged with an active span carries that span's trace_id/span_id in the JSONL fallback.
+// Assert a record logged without a span omits them.
+func TestContextAttachesTraceAndSpanIDs(t *testing.T) {
+	primary := &fakeSink{err: os.ErrDeadlineExceeded, failFor: -1}
+	l, logPath, _ := newTestLogger(t, primary)
+
+	traceID, err := trace.TraceIDFromHex("4bf92f3577b34da6a3ce929d0e0e4736")
+	if err != nil {
+		t.Fatalf("TraceIDFromHex: %v", err)
+	}
+	spanID, err := trace.SpanIDFromHex("00f067aa0ba902b7")
+	if err != nil {
+		t.Fatalf("SpanIDFromHex: %v", err)
+	}
+	sc := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID:    traceID,
+		SpanID:     spanID,
+		TraceFlags: trace.FlagsSampled,
+	})
+	ctx := trace.ContextWithSpanContext(context.Background(), sc)
+
+	l.InfoContext(ctx, "with span")
+	l.Info("no span")
+
+	lines := readLines(t, logPath)
+	if len(lines) != 2 {
+		t.Fatalf("fallback lines = %d, want 2: %v", len(lines), lines)
+	}
+
+	var withSpan jsonRecord
+	if err := json.Unmarshal([]byte(lines[0]), &withSpan); err != nil {
+		t.Fatalf("unmarshal with-span line: %v", err)
+	}
+	if withSpan.TraceID != traceID.String() || withSpan.SpanID != spanID.String() {
+		t.Fatalf("trace correlation = trace_id %q span_id %q, want %q / %q",
+			withSpan.TraceID, withSpan.SpanID, traceID.String(), spanID.String())
+	}
+
+	var noSpan jsonRecord
+	if err := json.Unmarshal([]byte(lines[1]), &noSpan); err != nil {
+		t.Fatalf("unmarshal no-span line: %v", err)
+	}
+	if noSpan.TraceID != "" || noSpan.SpanID != "" {
+		t.Fatalf("no-span record carries trace ids: %+v", noSpan)
+	}
+}
+
+// Assert the caller's span context is passed all the way to the primary sink (and therefore to the OTLP log exporter).
+func TestContextReachesPrimarySink(t *testing.T) {
+	primary := &ctxSink{}
+	l, _, _ := newTestLogger(t, primary)
+
+	traceID, err := trace.TraceIDFromHex("4bf92f3577b34da6a3ce929d0e0e4736")
+	if err != nil {
+		t.Fatalf("TraceIDFromHex: %v", err)
+	}
+	spanID, err := trace.SpanIDFromHex("00f067aa0ba902b7")
+	if err != nil {
+		t.Fatalf("SpanIDFromHex: %v", err)
+	}
+	ctx := trace.ContextWithSpanContext(context.Background(), trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID:    traceID,
+		SpanID:     spanID,
+		TraceFlags: trace.FlagsSampled,
+	}))
+
+	l.InfoContext(ctx, "with span")
+
+	primary.mu.Lock()
+	defer primary.mu.Unlock()
+	if len(primary.ctxs) != 1 {
+		t.Fatalf("primary emits = %d, want 1", len(primary.ctxs))
+	}
+	got := trace.SpanContextFromContext(primary.ctxs[0])
+	if got.TraceID() != traceID || got.SpanID() != spanID {
+		t.Fatalf("primary saw trace_id %s span_id %s, want %s / %s",
+			got.TraceID(), got.SpanID(), traceID, spanID)
 	}
 }
 

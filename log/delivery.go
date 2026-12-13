@@ -1,6 +1,7 @@
 package log
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type severity int
@@ -49,13 +51,16 @@ type jsonRecord struct {
 	Timestamp  string         `json:"timestamp"`
 	Severity   string         `json:"severity"`
 	Message    string         `json:"message"`
+	TraceID    string         `json:"trace_id,omitempty"`
+	SpanID     string         `json:"span_id,omitempty"`
 	Attributes map[string]any `json:"attributes,omitempty"`
 }
 
 // sink delivers records to one transport. It returns an error when delivery
-// fails, so the caller can fall back.
+// fails, so the caller can fall back. The request context carries the active
+// span, which OTLP logs use to correlate the record with its trace.
 type sink interface {
-	emit(r record) error
+	emit(ctx context.Context, r record) error
 	shutdown() error
 }
 
@@ -79,13 +84,19 @@ func newJSONLSink(path string) (*jsonlSink, error) {
 	return &jsonlSink{path: path, file: f}, nil
 }
 
-func (s *jsonlSink) emit(r record) error {
-	line, err := json.Marshal(jsonRecord{
+func (s *jsonlSink) emit(ctx context.Context, r record) error {
+	out := jsonRecord{
 		Timestamp:  r.Time.UTC().Format(time.RFC3339Nano),
 		Severity:   r.Severity.String(),
 		Message:    r.Message,
 		Attributes: attributesToMap(r.Attributes),
-	})
+	}
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+		out.TraceID = sc.TraceID().String()
+		out.SpanID = sc.SpanID().String()
+	}
+
+	line, err := json.Marshal(out)
 	if err != nil {
 		return err
 	}

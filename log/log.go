@@ -93,22 +93,43 @@ func New(cfg LoggerConfig) (*Logger, error) {
 
 // Debug logs at DEBUG severity.
 func (l *Logger) Debug(message string, attrs ...attribute.KeyValue) {
-	l.emit(record{Severity: severityDebug, Message: message, Attributes: attrs})
+	l.DebugContext(context.Background(), message, attrs...)
+}
+
+// DebugContext logs at DEBUG severity, correlating the record with the span active in ctx (if any).
+func (l *Logger) DebugContext(ctx context.Context, message string, attrs ...attribute.KeyValue) {
+	l.emit(ctx, record{Severity: severityDebug, Message: message, Attributes: attrs})
 }
 
 // Info logs at INFO severity.
 func (l *Logger) Info(message string, attrs ...attribute.KeyValue) {
-	l.emit(record{Severity: severityInfo, Message: message, Attributes: attrs})
+	l.InfoContext(context.Background(), message, attrs...)
+}
+
+// InfoContext logs at INFO severity, correlating the record with the span active in ctx (if any).
+func (l *Logger) InfoContext(ctx context.Context, message string, attrs ...attribute.KeyValue) {
+	l.emit(ctx, record{Severity: severityInfo, Message: message, Attributes: attrs})
 }
 
 // Warn logs at WARN severity.
 func (l *Logger) Warn(message string, attrs ...attribute.KeyValue) {
-	l.emit(record{Severity: severityWarn, Message: message, Attributes: attrs})
+	l.WarnContext(context.Background(), message, attrs...)
+}
+
+// WarnContext logs at WARN severity, correlating the record with the span
+// active in ctx (if any).
+func (l *Logger) WarnContext(ctx context.Context, message string, attrs ...attribute.KeyValue) {
+	l.emit(ctx, record{Severity: severityWarn, Message: message, Attributes: attrs})
 }
 
 // Error logs at ERROR severity.
 func (l *Logger) Error(message string, attrs ...attribute.KeyValue) {
-	l.emit(record{Severity: severityError, Message: message, Attributes: attrs})
+	l.ErrorContext(context.Background(), message, attrs...)
+}
+
+// ErrorContext logs at ERROR severity, correlating the record with the span active in ctx (if any).
+func (l *Logger) ErrorContext(ctx context.Context, message string, attrs ...attribute.KeyValue) {
+	l.emit(ctx, record{Severity: severityError, Message: message, Attributes: attrs})
 }
 
 // Tracer returns a tracer named name. It is a no-op tracer when no OTLP
@@ -170,7 +191,7 @@ func (l *Logger) Shutdown() error {
 //
 // The send runs outside l.mu so a slow or retrying collector cannot block
 // Warnings() (the GET /health source) or other log calls.
-func (l *Logger) emit(r record) {
+func (l *Logger) emit(ctx context.Context, r record) {
 	if r.Time.IsZero() {
 		r.Time = time.Now()
 	}
@@ -183,7 +204,7 @@ func (l *Logger) emit(r record) {
 	primary := l.primary
 	l.mu.Unlock()
 
-	err := primary.emit(r)
+	err := primary.emit(ctx, r)
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -198,7 +219,7 @@ func (l *Logger) emit(r record) {
 	}
 
 	l.consecutive++
-	_ = l.fallback.emit(r)
+	_ = l.fallback.emit(ctx, r)
 	if l.consecutive >= failureThreshold && !l.warned {
 		l.warned = true
 		l.raiseWarningLocked()
@@ -214,7 +235,7 @@ func (l *Logger) raiseWarningLocked() {
 	)
 	now := time.Now()
 
-	_ = l.fallback.emit(record{Time: now, Severity: severityWarn, Message: message})
+	_ = l.fallback.emit(context.Background(), record{Time: now, Severity: severityWarn, Message: message})
 	_ = l.warningsFile.write(message)
 
 	l.recent = append(l.recent, Warning{Time: now, Message: message})

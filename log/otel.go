@@ -53,7 +53,7 @@ func (c *captureExporter) ForceFlush(ctx context.Context) error {
 	return c.inner.ForceFlush(ctx)
 }
 
-func (s *otelSink) emit(r record) error {
+func (s *otelSink) emit(ctx context.Context, r record) error {
 	// Serialize sends: Logger.emit runs outside its own lock (so Warnings()
 	// never blocks on a slow collector), and concurrent sends must not clobber
 	// the shared lastErr.
@@ -64,6 +64,8 @@ func (s *otelSink) emit(r record) error {
 	s.lastErr = nil
 	s.errMu.Unlock()
 
+	// The SDK copies the trace/span IDs from ctx onto the log record.
+	// If we pass in the active span's context, we will get a correlated record.
 	var rec otellog.Record
 	rec.SetTimestamp(r.Time)
 	rec.SetObservedTimestamp(time.Now())
@@ -78,7 +80,7 @@ func (s *otelSink) emit(r record) error {
 		rec.AddAttributes(kvs...)
 	}
 
-	s.logger.Emit(context.Background(), rec)
+	s.logger.Emit(ctx, rec)
 
 	s.errMu.Lock()
 	defer s.errMu.Unlock()
